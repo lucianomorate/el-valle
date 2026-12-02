@@ -14,14 +14,20 @@ stock (uno solo para la web y el local) y pedidos.
 |---|---|
 | Diseño de la tienda y del panel (`public/index.html`) | Prototipo: los datos viven en el navegador (localStorage) |
 | Base de datos (`supabase/schema.sql`) | Lista y probada en PostgreSQL local |
+| Fotos (`supabase/002-fotos.sql`) | Bucket público, solo los dueños suben |
+| Productos del Excel (`supabase/seed-productos.sql`) | 203 productos, 246 variantes; 23 pausados por datos faltantes |
 | Copia de seguridad diaria (`.github/workflows/backup.yml`) | Lista, falta el secret |
 | Conectar tienda y panel a Supabase | Próximo paso |
 | Mercado Pago, avisos de pedidos, SEO, dominio | Pendiente |
 
 ## Puesta en marcha
 
-1. **Supabase**: crear una organización "El Valle" y un proyecto nuevo (región São Paulo).
-   En *SQL Editor* pegar y ejecutar `supabase/schema.sql`.
+1. **Supabase** (cuenta de la empresa): crear un proyecto nuevo (región São Paulo).
+   En *SQL Editor* ejecutar, en este orden: `supabase/schema.sql`, `supabase/002-fotos.sql`
+   y `supabase/seed-productos.sql` (los productos del Excel).
+   Para recargar los productos después de corregir el Excel:
+   `python3 tools/excel_a_sql.py "<excel>" supabase/seed-productos.sql` y volver a ejecutarlo
+   (solo funciona mientras no haya pedidos).
 2. **Dueños**: en *Authentication → Users* crear el usuario de cada dueño y agregarlo a la tabla
    `duenos` (`insert into duenos values ('<user id>', 'Nombre');`).
 3. **Backups**: en GitHub → *Settings → Secrets and variables → Actions* crear `SUPABASE_DB_URL`
