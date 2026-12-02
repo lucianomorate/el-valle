@@ -1028,7 +1028,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('submit',e=>{
  if(LIVE&&e.target.id==='a-login'){e.preventDefault();const u=$('#l-user').value.trim(),em=u.includes('@')?u:u.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9._-]/g,'')+'@elvalle.local',pw=$('#l-pass').value;const bt=e.target.querySelector('button[type=submit]');bt.disabled=true;bt.textContent='Entrando…';
-  DB.login(em,pw).then(()=>{loginErr='';liveReady=false;render(location.hash.slice(1)||'admin')},er=>{loginErr=er.status===400?'Usuario o contraseña incorrectos.':er.status===403?er.message:/fetch/i.test(er.message)?'Sin conexión. Probá de nuevo.':er.message;render('admin');const uu=$('#l-user');if(uu)uu.value=u});return}
+  DB.login(em,pw).then(()=>{loginErr='';liveReady=false;render(location.hash.slice(1)||'admin')},er=>{loginErr=/not confirmed/i.test(er.message)?'Ese usuario todavía no está confirmado. En Supabase → Authentication → Users, confirmalo (o crealo de nuevo tildando Auto Confirm User).':er.status===400?'Usuario o contraseña incorrectos. Fijate que el mail en Supabase sea '+esc(em)+'.':er.status===403?er.message:/fetch/i.test(er.message)?'Sin conexión. Probá de nuevo.':er.message;render('admin');const uu=$('#l-user');if(uu)uu.value=u});return}
  if(e.target.id==='a-login'){e.preventDefault();const u=$('#l-user').value.trim().toLowerCase(),pw=$('#l-pass').value;
   if((u==='duenos'||u==='dueños')&&pw==='valle2026'){authMem=true;try{sessionStorage.setItem('ev-admin','1')}catch(x){}loginErr='';render(location.hash.slice(1)||'admin')}
   else{loginErr='Usuario o contraseña incorrectos.';render('admin')}return}
