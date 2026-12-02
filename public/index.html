@@ -248,11 +248,10 @@ select,input[type=text],input[type=tel],input[type=email]{width:100%;font:inheri
 
 <footer><div class="wrap">
   <div class="cols">
-    <div><h3>El Valle</h3><p>Todo para tu casa sin ir a Córdoba: bazar, ropa blanca y electro importados, con entrega en el Valle de Paravachasca.</p></div>
-    <div><h3>Ayuda</h3><p><button class="link" style="color:#E9D9C3" data-go="como-comprar">Cómo comprar</button></p><p><button class="link" style="color:#E9D9C3" data-go="zonas">Envíos y zonas</button></p><p>Cambios y devoluciones</p><p>Botón de arrepentimiento</p></div>
+    <div><h3>El Valle</h3><p>Todo para tu casa sin ir a Córdoba: bazar, ropa blanca y electro importados.</p></div>
+    <div><h3>Ayuda</h3><p><button class="link" style="color:#E9D9C3" data-go="como-comprar">Cómo comprar</button></p><p>Botón de arrepentimiento</p></div>
     <div><h3>Contacto</h3><p>WhatsApp: [número de ventas]</p><p>Instagram: [usuario]</p><p>Anisacate, Córdoba · CUIT [a completar]</p></div>
   </div>
-  <p class="proto">Prototipo para revisar con los dueños. Productos, precios y costos de envío son de ejemplo.</p>
 </div></footer>
 
 <script>
@@ -356,7 +355,7 @@ function home(){
  '<section class="blk"><div class="row"><h2 class="h2">Categorías</h2></div><div class="cats">'+Object.keys(CATS).map(k=>{const c=CATS[k];return '<button class="cat" style="background:'+c.bg+';color:'+c.fg+'" data-go="cat-'+k+'"><h3>'+c.name+'</h3><span>'+c.sub+' · '+P.filter(p=>p.c===k).length+' productos</span></button>'}).join('')+'</div></section>'+
  '<section class="blk"><div class="row"><h2 class="h2">Los más vendidos</h2></div>'+grid(mas)+'</section>'+
  '<section class="blk"><div class="row"><h2 class="h2">Recién llegados</h2></div>'+grid(nuevos)+'</section>'+SIERRA+
- comoComprar()+zonasBlk()+
+ comoComprar()+
  '</div>';
 }
 function comoComprar(){
@@ -455,8 +454,8 @@ function render(){
  else if(h.startsWith('producto-')&&byId(h.slice(9))){const p=byId(h.slice(9));if(p.v)Object.keys(p.v).forEach(k=>sel[k]=p.v[k][0]);if(p.v&&p.v.Color&&pick[p.id])sel.Color=pick[p.id];html=ficha(p)}
  else if(h==='carrito')html=carrito();
  else if(h==='gracias')html=confirmado();
- else if(h==='como-comprar'){html='<div class="wrap">'+comoComprar()+zonasBlk()+'</div>'}
- else if(h==='zonas'){html='<div class="wrap">'+zonasBlk()+comoComprar()+'</div>'}
+ else if(h==='como-comprar'){html='<div class="wrap">'+comoComprar()+'</div>'}
+ else if(h==='zonas'){html='<div class="wrap">'+comoComprar()+'</div>'}
  else if(h==='buscar'){const q=norm($('#q').value);html=listado('Resultados para "'+esc($('#q').value)+'"',P.filter(p=>norm(p.n+' '+CATS[p.c].name+' '+p.d).includes(q)),'')}
  else html=home();
  app.innerHTML=html;
