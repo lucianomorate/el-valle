@@ -255,6 +255,74 @@ select,input[type=text],input[type=tel],input[type=email]{width:100%;font:inheri
 </div></footer>
 
 <script>
+// Conexión con Supabase. La key publicable es pública a propósito: lo que puede hacer cada uno lo decide la base (RLS).
+// Para ver el prototipo con datos de ejemplo, abrir la página con ?demo
+window.EV_CFG={url:'https://asdoulxswshzhyivbksd.supabase.co',key:'sb_publishable_RpZod6eCKCephgrchXvVBg_0HnJjord'};
+(function(){
+const C=window.EV_CFG||{};
+const on=!!(C.url&&C.key)&&!/[?&]demo\b/.test(location.search);
+const SK='ev-sb-sess';
+let sess=null;try{sess=JSON.parse(localStorage.getItem(SK)||'null')}catch(e){}
+function setSess(s){sess=s;try{s?localStorage.setItem(SK,JSON.stringify(s)):localStorage.removeItem(SK)}catch(e){}}
+function fromAuth(j){return{access_token:j.access_token,refresh_token:j.refresh_token,expires_at:j.expires_at||Math.floor(Date.now()/1000)+(j.expires_in||3600),email:j.user&&j.user.email}}
+async function token(){
+ if(!sess)return null;
+ if(Date.now()/1000>sess.expires_at-60){
+  try{const r=await fetch(C.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:C.key,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:sess.refresh_token})});
+   if(!r.ok)throw 0;setSess(fromAuth(await r.json()))}catch(e){setSess(null);return null}
+ }
+ return sess.access_token;
+}
+async function req(method,path,body,extra){
+ const t=await token();const h={apikey:C.key};if(t)h.Authorization='Bearer '+t;
+ const isBlob=body instanceof Blob;
+ if(body!==undefined&&!isBlob)h['Content-Type']='application/json';
+ Object.assign(h,extra||{});
+ const r=await fetch(C.url+path,{method,headers:h,body:body===undefined?undefined:isBlob?body:JSON.stringify(body)});
+ const txt=await r.text();let j=null;try{j=txt?JSON.parse(txt):null}catch(e){j=txt}
+ if(!r.ok){const m=(j&&(j.message||j.error_description||j.msg||j.error))||('Error '+r.status);const err=new Error(m);err.status=r.status;throw err}
+ return j;
+}
+const pub=f=>!f?'':/^(https?:|img\/|data:|blob:)/.test(f)?f:C.url+'/storage/v1/object/public/fotos/'+f.split('/').map(encodeURIComponent).join('/');
+async function catalog(){
+ const [cats,prods,zonas]=await Promise.all([
+  req('GET','/rest/v1/categorias?select=*&order=orden'),
+  req('GET','/rest/v1/productos?select=*,variantes(*)&order=creado.desc,nombre'),
+  req('GET','/rest/v1/zonas?select=*&order=orden')]);
+ return{cats,prods,zonas};
+}
+async function login(email,pass){
+ const r=await fetch(C.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:C.key,'Content-Type':'application/json'},body:JSON.stringify({email,password:pass})});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok){const e=new Error(j.error_description||j.msg||j.message||'No se pudo ingresar');e.status=r.status;throw e}
+ setSess(fromAuth(j));
+ const ok=await req('POST','/rest/v1/rpc/es_dueno',{}).catch(()=>false);
+ if(ok!==true){await logout();const e=new Error('Esta cuenta no tiene acceso al panel.');e.status=403;throw e}
+}
+async function logout(){try{if(sess)await fetch(C.url+'/auth/v1/logout',{method:'POST',headers:{apikey:C.key,Authorization:'Bearer '+sess.access_token}})}catch(e){}setSess(null)}
+// Achica la foto antes de subirla (lado mayor 1400 px, WebP) para que la página cargue rápido.
+async function shrink(file){
+ try{const bmp=await createImageBitmap(file);const k=Math.min(1,1400/Math.max(bmp.width,bmp.height));
+  const cv=document.createElement('canvas');cv.width=Math.round(bmp.width*k);cv.height=Math.round(bmp.height*k);
+  cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
+  const b=await new Promise(r=>cv.toBlob(r,'image/webp',.85));if(b&&b.size)return b;
+ }catch(e){}
+ return file;
+}
+async function upload(prefix,file){
+ const b=await shrink(file);const ext=b.type==='image/webp'?'webp':b.type==='image/png'?'png':'jpg';
+ const path=prefix.replace(/[^a-z0-9\/-]/gi,'-')+'/'+Date.now().toString(36)+'.'+ext;
+ await req('POST','/storage/v1/object/fotos/'+path,b,{'Content-Type':b.type||'image/jpeg','x-upsert':'true','cache-control':'max-age=31536000'});
+ return path;
+}
+window.EVDB={on,pub,catalog,login,logout,upload,
+ user:()=>sess&&sess.email,hasSess:()=>!!sess,
+ get:p=>req('GET','/rest/v1/'+p),
+ patch:(p,b)=>req('PATCH','/rest/v1/'+p,b,{Prefer:'return=minimal'}),
+ rpc:(f,a)=>req('POST','/rest/v1/rpc/'+f,a||{})};
+})();
+</script>
+<script>
 (function(){
 const SIERRA='<svg class="sierra" viewBox="0 0 296 14" preserveAspectRatio="none" aria-hidden="true"><path d="M0 12 L40 4 L70 10 L110 2 L150 11 L190 3 L230 10 L262 4 L296 12" fill="none" stroke="#B8461F" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>';
 const ICON={
@@ -271,9 +339,10 @@ const ICON={
  pava:'<path d="M16 22h28l4 32H12z"/><path d="M44 28c8 0 10 10 4 14M22 22c0-6 16-6 16 0"/>',
  licuadora:'<path d="M20 8h24l-4 30H24z"/><rect x="18" y="38" width="28" height="18" rx="3"/>',
  ventilador:'<circle cx="32" cy="24" r="16"/><circle cx="32" cy="24" r="3"/><path d="M32 40v16M22 58h20"/>',
- freidora:'<rect x="12" y="10" width="40" height="46" rx="10"/><rect x="18" y="32" width="28" height="16" rx="3"/><circle cx="32" cy="20" r="4"/>'
+ freidora:'<rect x="12" y="10" width="40" height="46" rx="10"/><rect x="18" y="32" width="28" height="16" rx="3"/><circle cx="32" cy="20" r="4"/>',
+ caja:'<path d="M8 22 32 10l24 12v22L32 56 8 44z"/><path d="M8 22l24 12 24-12M32 34v22"/>'
 };
-function ico(k,stroke){return '<svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="'+(stroke||'#B8461F')+'" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">'+ICON[k]+'</svg>';}
+function ico(k,stroke){return '<svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="'+(stroke||'#B8461F')+'" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">'+(ICON[k]||ICON.caja)+'</svg>';}
 
 const CATS={
  'bazar':{name:'Bazar',sub:'Cocina, mesa y aromas',bg:'#B8461F',fg:'#FBF6EE'},
@@ -300,7 +369,8 @@ function fixCs(x,d){if(d&&d.cs&&!x.cs)x.cs=Object.assign({},d.cs);else if(d&&d.c
 function avail(p,c){return p.cs&&c&&p.cs[c]!=null?p.cs[c]:p.s}
 DEF.forEach(d=>fixCs(d));
 let ALL=DEF,P=DEF;
-function loadP(){ALL=DEF;try{const s=JSON.parse(localStorage.getItem('ev-products')||'null');if(Array.isArray(s)&&s.length)ALL=s.map(x=>{const d=DEF.find(y=>y.id===x.id);if(d&&d.v)x.v=Object.assign({},d.v,x.v||{});return fixCs(x,d)})}catch(e){}P=ALL.filter(p=>!p.pausado)}
+const DB=window.EVDB||{on:false},LIVE=DB.on;
+function loadP(){ALL=DEF;if(LIVE){P=ALL.filter(p=>!p.pausado&&p.p>0);return}try{const s=JSON.parse(localStorage.getItem('ev-products')||'null');if(Array.isArray(s)&&s.length)ALL=s.map(x=>{const d=DEF.find(y=>y.id===x.id);if(d&&d.v)x.v=Object.assign({},d.v,x.v||{});return fixCs(x,d)})}catch(e){}P=ALL.filter(p=>!p.pausado)}
 loadP();
 const ZONAS=[
  {id:'anisacate',n:'Anisacate',c:0,dia:'Mañana',propia:1},
@@ -309,6 +379,31 @@ const ZONAS=[
  {id:'despenaderos',n:'Despeñaderos',c:2000,dia:'En 2 días',propia:1},
  {id:'otra',n:'Otra localidad (encomienda)',c:9500,dia:'En 3 a 6 días',propia:0}
 ];
+// ── Datos reales (Supabase) en el mismo formato que usa la tienda ──
+const PAL=[['#B8461F','#FBF6EE'],['#E3A21A','#1A110B'],['#3D1F12','#F7EEE1']];
+const ICOK=[['termo','termo'],['botella','termo'],['mate','termo'],['vaso','vasos'],['copa','vasos'],['olla','olla'],['sarten','olla'],['cacerol','olla'],['difusor','difusor'],['tabla','tabla'],['sabana','sabana'],['toall','toallon'],['acolchado','acolchado'],['cobertor','acolchado'],['frazada','acolchado'],['mantel','mantel'],['cortina','cortina'],['pava','pava'],['licuadora','licuadora'],['ventilador','ventilador'],['freidora','freidora']];
+const CATICO={'ropa-blanca':'sabana','bazar':'olla','mates-termos':'termo','electro':'pava'};
+function icoFor(n,c){const s=norm(n||'');const k=ICOK.find(x=>s.includes(x[0]));return k?k[1]:CATICO[c]||'caja'}
+function applyLive(d){
+ Object.keys(CATS).forEach(k=>delete CATS[k]);
+ d.cats.forEach((c,i)=>{const pl=PAL[i%3];CATS[c.id]={name:c.nombre,sub:'',bg:pl[0],fg:pl[1]}});
+ ZONAS.length=0;d.zonas.forEach(z=>ZONAS.push({id:z.id,n:z.nombre,c:z.costo,dia:z.demora,propia:z.propia}));
+ const out=d.prods.map(r=>{
+  const vs=(r.variantes||[]).filter(v=>!v.oculta).sort((a,b)=>a.orden-b.orden),col=vs.filter(v=>v.color);
+  const p={id:r.id,n:r.nombre,c:CATS[r.categoria_id]?r.categoria_id:'otros',p:r.precio,d:r.descripcion||'',pausado:r.pausado,min:r.stock_min,creado:r.creado,i:icoFor(r.nombre,r.categoria_id),_vid:{},img:DB.pub(r.foto_amb),amb:r.foto_amb||''};
+  if(r.precio_antes)p.o=r.precio_antes;
+  vs.forEach(v=>p._vid[v.color]=v.id);
+  if(col.length){p.cs={};p.apr={};p._foto={};const f={};col.forEach(v=>{p.cs[v.color]=v.stock;p._foto[v.color]=v.foto||'';if(v.foto)f[v.color]=DB.pub(v.foto);p.apr[v.color]=v.foto_aprobada;if(v.hex)COL[v.color]=v.hex});if(Object.keys(f).length)p.fotos=f;fixCs(p)}
+  else{p.s=vs.length?vs[0].stock:0;const f=vs[0]&&vs[0].foto;if(f&&!p.img)p.img=DB.pub(f)}
+  return p});
+ if(out.some(p=>p.c==='otros'))CATS.otros={name:'Otros',sub:'',bg:'#5A2C18',fg:'#F7EEE1'};
+ DEF.length=0;out.forEach(p=>DEF.push(p));
+}
+let loaded=!LIVE,loading=null;
+function reload(){return DB.catalog().then(d=>{applyLive(d);loadP();loaded=true})}
+function ensure(){if(loaded)return Promise.resolve();if(!loading)loading=reload().finally(()=>{loading=null});return loading}
+const catKeys=()=>Object.keys(CATS).filter(k=>!LIVE||P.some(p=>p.c===k));
+const ofChip=on=>P.some(p=>p.o)||!LIVE?'<button class="chip" aria-pressed="'+on+'" data-go="ofertas">Ofertas</button>':'';
 const LEJOS=2000; // pueblos a más de 15 km de Anisacate; cerca, gratis (lo definieron los dueños)
 const $=s=>document.querySelector(s);
 const fmt=n=>'$ '+n.toLocaleString('es-AR');
@@ -326,9 +421,9 @@ const COL={Negro:'#2E2A27',Arena:'#E6D5BC',Verde:'#5E7F5A',Blanco:'#F4F1EA',Beig
 const pick={};
 const colors=p=>p.v&&p.v.Color?p.v.Color:null;
 function ink(name){const h=COL[name]||'#EFE2CF';const r=parseInt(h.substr(1,2),16),g=parseInt(h.substr(3,2),16),b=parseInt(h.substr(5,2),16);return (0.299*r+0.587*g+0.114*b)/255>0.6?'#3D1F12':'#FBF6EE'}
-const foto=(p,c)=>p.fotos&&c&&p.fotos[c]&&!(p.apr&&p.apr[c]===false)?p.fotos[c]:'';
+const foto=(p,c)=>p.fotos&&c&&p.fotos[c]&&!(p.apr&&p.apr[c]===false)?p.fotos[c]:(p.img||'');
 function phAttr(p,c){return 'data-ph="'+p.id+'"'+(c&&!foto(p,c)?' style="background:'+COL[c]+'"':'')}
-function phInner(p,c){const f=foto(p,c);return f?'<img class="phimg" src="'+f+'" alt="'+p.n+' en color '+c.toLowerCase()+'">':ico(p.i,c?ink(c):null)}
+function phInner(p,c){const f=foto(p,c);return f?'<img class="phimg" src="'+f+'" alt="'+p.n+(c?' en color '+c.toLowerCase():'')+'">':ico(p.i,c?ink(c):null)}
 function swatches(p,cs,cur,big){return '<div class="sw'+(big?' big':'')+'" role="group" aria-label="Colores de '+p.n+'">'+cs.map(c=>{const o=p.cs&&p.cs[c]<=0;return '<button class="dot'+(o?' off':'')+'" style="--c:'+(COL[c]||'#C9B8A2')+'" data-sw="'+p.id+'" data-c="'+c+'" aria-pressed="'+(c===cur)+'" aria-label="'+c+(o?' (sin stock)':'')+'" title="'+c+(o?' · sin stock':'')+'"></button>'}).join('')+'</div>'}
 function card(p){
  let t='';
@@ -344,17 +439,18 @@ const grid=list=>'<div class="grid">'+list.map(card).join('')+'</div>';
 
 function home(){
  const ofertas=P.filter(p=>p.o);
- const nuevos=P.filter(p=>p.nuevo);
- const mas=['sabanas-2-plazas-algodon','pava-electrica-1-7l','termo-acero-1l','toallon-70x140'].map(byId);
+ const hasF=p=>foto(p,colors(p)&&colors(p)[0])?1:0;
+ const mas=LIVE?P.filter(p=>p.s>0).sort((a,b)=>hasF(b)-hasF(a)||b.p-a.p).slice(0,8):['sabanas-2-plazas-algodon','pava-electrica-1-7l','termo-acero-1l','toallon-70x140'].map(byId);
+ const nuevos=LIVE?P.filter(p=>p.s>0&&!mas.includes(p)).sort((a,b)=>(b.creado||'').localeCompare(a.creado||'')).slice(0,8):P.filter(p=>p.nuevo);
  return '<div class="wrap">'+
  '<div class="hero"><svg class="mnt" viewBox="0 0 520 160" aria-hidden="true"><path d="M0 160 L0 110 L120 40 L210 110 L330 20 L430 100 L520 50 L520 160Z" fill="#5A2C18"/><path d="M0 160 L0 140 L150 95 L300 150 L420 110 L520 140 L520 160Z" fill="#B8461F"/></svg>'+
  '<h1>Todo para tu casa sin ir a Córdoba</h1><p>Bazar, ropa blanca y electro importados, de buena calidad y a precio accesible. Te lo llevamos a Anisacate, Alta Gracia y alrededores.</p>'+
- '<div class="cta"><button class="btn btn-buy" data-go="ofertas">Ver ofertas de la semana</button></div></div>'+
- '<section class="blk"><div class="chips" role="group" aria-label="Categorías"><button class="chip" aria-pressed="true" data-go="inicio">Todo</button>'+Object.keys(CATS).map(k=>'<button class="chip" aria-pressed="false" data-go="cat-'+k+'">'+CATS[k].name+'</button>').join('')+'<button class="chip" aria-pressed="false" data-go="ofertas">Ofertas</button></div></section>'+
- '<section class="blk" style="padding-top:0"><div class="row"><h2 class="h2">Ofertas de la semana</h2><button class="link" data-go="ofertas">Ver todas</button></div>'+grid(ofertas)+'</section>'+SIERRA+
- '<section class="blk"><div class="row"><h2 class="h2">Categorías</h2></div><div class="cats">'+Object.keys(CATS).map(k=>{const c=CATS[k];return '<button class="cat" style="background:'+c.bg+';color:'+c.fg+'" data-go="cat-'+k+'"><h3>'+c.name+'</h3><span>'+c.sub+' · '+P.filter(p=>p.c===k).length+' productos</span></button>'}).join('')+'</div></section>'+
- '<section class="blk"><div class="row"><h2 class="h2">Los más vendidos</h2></div>'+grid(mas)+'</section>'+
- '<section class="blk"><div class="row"><h2 class="h2">Recién llegados</h2></div>'+grid(nuevos)+'</section>'+SIERRA+
+ '<div class="cta">'+(ofertas.length?'<button class="btn btn-buy" data-go="ofertas">Ver ofertas de la semana</button>':'<button class="btn btn-buy" data-go="todo">Ver todos los productos</button>')+'</div></div>'+
+ '<section class="blk"><div class="chips" role="group" aria-label="Categorías"><button class="chip" aria-pressed="true" data-go="inicio">Todo</button>'+catKeys().map(k=>'<button class="chip" aria-pressed="false" data-go="cat-'+k+'">'+CATS[k].name+'</button>').join('')+ofChip(false)+'</div></section>'+
+ (ofertas.length?'<section class="blk" style="padding-top:0"><div class="row"><h2 class="h2">Ofertas de la semana</h2><button class="link" data-go="ofertas">Ver todas</button></div>'+grid(ofertas)+'</section>'+SIERRA:'')+
+ '<section class="blk"><div class="row"><h2 class="h2">Categorías</h2></div><div class="cats">'+catKeys().map(k=>{const c=CATS[k];return '<button class="cat" style="background:'+c.bg+';color:'+c.fg+'" data-go="cat-'+k+'"><h3>'+c.name+'</h3><span>'+(c.sub?c.sub+' · ':'')+P.filter(p=>p.c===k).length+' productos</span></button>'}).join('')+'</div></section>'+
+ (mas.length?'<section class="blk"><div class="row"><h2 class="h2">'+(LIVE?'Destacados':'Los más vendidos')+'</h2><button class="link" data-go="todo">Ver todo</button></div>'+grid(mas)+'</section>':'')+
+ (nuevos.length?'<section class="blk"><div class="row"><h2 class="h2">Recién llegados</h2></div>'+grid(nuevos)+'</section>':'')+SIERRA+
  comoComprar()+
  '</div>';
 }
@@ -368,16 +464,16 @@ function zonasBlk(){
 }
 function listado(title,list,chip){
  return '<div class="wrap"><div class="crumbs"><button data-go="inicio">Inicio</button> / '+title+'</div>'+
- '<section class="blk"><div class="chips" role="group" aria-label="Categorías" style="margin-bottom:14px"><button class="chip" aria-pressed="'+(chip==='todo')+'" data-go="todo">Todo</button>'+Object.keys(CATS).map(k=>'<button class="chip" aria-pressed="'+(chip===k)+'" data-go="cat-'+k+'">'+CATS[k].name+'</button>').join('')+'<button class="chip" aria-pressed="'+(chip==='ofertas')+'" data-go="ofertas">Ofertas</button></div>'+
+ '<section class="blk"><div class="chips" role="group" aria-label="Categorías" style="margin-bottom:14px"><button class="chip" aria-pressed="'+(chip==='todo')+'" data-go="todo">Todo</button>'+catKeys().map(k=>'<button class="chip" aria-pressed="'+(chip===k)+'" data-go="cat-'+k+'">'+CATS[k].name+'</button>').join('')+ofChip(chip==='ofertas')+'</div>'+
  '<div class="row"><h1 class="h2">'+title+'</h1><span style="font-size:14px;color:var(--piedra)">'+list.length+' productos</span></div>'+(list.length?grid(list):'<div class="empty"><h2 class="h2">No encontramos ese producto</h2><p>Probá con otra palabra o escribinos por WhatsApp y te decimos si lo tenemos.</p></div>')+'</section></div>';
 }
 let sel={},qty=1;
 function ficha(p){
- const c=CATS[p.c];
+ const c=CATS[p.c]||{name:''};
  const vars=p.v?Object.keys(p.v).map(k=>k==='Color'?'<div class="opt"><label>Color: <span id="cname" style="font-weight:400">'+sel.Color+'</span></label>'+swatches(p,p.v.Color,sel.Color,1)+'</div>':'<div class="opt"><label>'+k+'</label><div class="vars">'+p.v[k].map(o=>'<button class="var" aria-pressed="'+(sel[k]===o)+'" data-var="'+k+'" data-val="'+o+'">'+o+'</button>').join('')+'</div></div>').join(''):'';
  const z=ZONAS.find(z=>z.id===zona);
  return '<div class="wrap"><div class="crumbs"><button data-go="inicio">Inicio</button> / <button data-go="cat-'+p.c+'">'+c.name+'</button> / '+p.n+'</div>'+
- '<div class="pd"><div><div class="ph" '+phAttr(p,sel.Color)+'><div class="tags">'+(p.o?'<span class="t-off">-'+off(p)+'%</span>':'')+(p.s<=0?'<span class="t-low">Sin stock</span>':p.s<=3?'<span class="t-low">Quedan '+p.s+'</span>':p.nuevo?'<span class="t-new">Nuevo</span>':'')+'</div>'+phInner(p,sel.Color)+'</div>'+(p.fotos?'<p class="ilus">Imagen ilustrativa: tocá un color para ver cómo queda.</p>':'<div class="thumbs"><div></div><div></div><div></div><div></div></div>')+'</div>'+
+ '<div class="pd"><div><div class="ph" '+phAttr(p,sel.Color)+'><div class="tags">'+(p.o?'<span class="t-off">-'+off(p)+'%</span>':'')+(p.s<=0?'<span class="t-low">Sin stock</span>':p.s<=3?'<span class="t-low">Quedan '+p.s+'</span>':p.nuevo?'<span class="t-new">Nuevo</span>':'')+'</div>'+phInner(p,sel.Color)+'</div>'+(p.fotos?'<p class="ilus">Imagen ilustrativa: tocá un color para ver cómo queda.</p>':LIVE?'':'<div class="thumbs"><div></div><div></div><div></div><div></div></div>')+'</div>'+
  '<div><h1>'+p.n+'</h1>'+
  '<div style="display:flex;align-items:baseline;gap:10px;margin-top:8px"><span class="pricebig num">'+fmt(p.p)+'</span>'+(p.o?'<span class="strike num" style="font-size:16px">'+fmt(p.o)+'</span>':'')+'</div>'+
  '<div class="cuotas" style="font-size:14px">o 3 cuotas de '+fmt(Math.round(p.p*1.15/3))+' con Mercado Pago</div>'+
@@ -388,9 +484,9 @@ function ficha(p){
  '<p class="err" id="adderr" hidden></p>'+
  '<div class="envcalc"><label for="zsel" style="font-weight:700;display:block;margin-bottom:6px">Calculá el envío</label><select id="zsel"><option value="">Elegí tu localidad</option>'+ZONAS.map(x=>'<option value="'+x.id+'" '+(x.id===zona?'selected':'')+'>'+x.n+'</option>').join('')+'</select><div id="zres" style="margin-top:8px">'+(z?envTxt(z):'')+'</div></div>'+
  '<div class="info">'+
- '<details open><summary>Descripción</summary><p>'+p.d+'</p></details>'+
+ (p.d?'<details open><summary>Descripción</summary><p>'+esc(p.d).replace(/\n/g,'<br>')+'</p></details>':'')+
  '</div>'+
- '<div style="margin-top:18px"><h2 style="font-size:18px;margin-bottom:8px">Opiniones <small style="font-family:var(--f-text);font-weight:400;color:var(--piedra);font-size:13px">(ejemplo de cómo se van a ver)</small></h2><div class="rev"><span class="stars">★★★★★</span><p style="margin:4px 0 0">"Llegó al otro día a Alta Gracia y tal cual la foto." <small style="color:var(--piedra)">— Cliente de ejemplo</small></p></div></div>'+
+ (LIVE?'':'<div style="margin-top:18px"><h2 style="font-size:18px;margin-bottom:8px">Opiniones <small style="font-family:var(--f-text);font-weight:400;color:var(--piedra);font-size:13px">(ejemplo de cómo se van a ver)</small></h2><div class="rev"><span class="stars">★★★★★</span><p style="margin:4px 0 0">"Llegó al otro día a Alta Gracia y tal cual la foto." <small style="color:var(--piedra)">— Cliente de ejemplo</small></p></div></div>')+
  '</div></div>'+
  '<section class="blk"><div class="row"><h2 class="h2">También te puede gustar</h2></div>'+grid(P.filter(x=>x.c===p.c&&x.id!==p.id).slice(0,4))+'</section></div>';
 }
@@ -407,6 +503,7 @@ function resumen(){
   '<div class="line total"><span>Total</span><span class="num">'+fmt(total())+'</span></div>';
 }
 let pago='mp';
+const payLbl=()=>LIVE?'Confirmar pedido':pago==='mp'?'Pagar con Mercado Pago':pago==='transferencia'?'Confirmar y ver alias':'Confirmar pedido';
 function total(){return sub()+(envio()||0)}
 function carrito(){
  if(!cart.length)return '<div class="wrap"><div class="empty"><h1 class="h2">Tu carrito está vacío</h1><p>Mirá las ofertas de la semana o buscá lo que necesitás.</p><button class="btn btn-buy" data-go="ofertas">Ver ofertas</button></div></div>';
@@ -418,12 +515,12 @@ function carrito(){
  '<div id="zinfo" style="font-size:14px">'+(z?envTxt(z):'')+'</div>'+
  '<div class="two"><label>Calle y número<input id="f-dir" type="text" autocomplete="street-address" required></label><label>Referencia<input id="f-ref" type="text" placeholder="Portón verde, cerca de…"></label></div></div></div>'+
  '<div class="panel"><h2><i>3</i>Pago</h2><div class="choices">'+
- '<label class="choice"><input type="radio" name="pago" value="mp" '+(pago==='mp'?'checked':'')+'><span><b>Mercado Pago</b><small>Tarjeta de crédito o débito, dinero en cuenta. Hasta 3 cuotas.</small></span></label>'+
- '<label class="choice"><input type="radio" name="pago" value="transferencia" '+(pago==='transferencia'?'checked':'')+'><span><b>Transferencia</b><small>Te mostramos el alias y subís el comprobante.</small></span></label>'+
+ '<label class="choice"><input type="radio" name="pago" value="mp" '+(pago==='mp'?'checked':'')+'><span><b>Mercado Pago</b><small>'+(LIVE?'Te mandamos el link de pago por WhatsApp. Tarjeta, débito o dinero en cuenta.':'Tarjeta de crédito o débito, dinero en cuenta. Hasta 3 cuotas.')+'</small></span></label>'+
+ '<label class="choice"><input type="radio" name="pago" value="transferencia" '+(pago==='transferencia'?'checked':'')+'><span><b>Transferencia</b><small>'+(LIVE?'Te mandamos el alias por WhatsApp.':'Te mostramos el alias y subís el comprobante.')+'</small></span></label>'+
  '<label class="choice '+(z&&!z.propia?'off':'')+'"><input type="radio" name="pago" value="efectivo" '+(pago==='efectivo'?'checked':'')+' '+(z&&!z.propia?'disabled':'')+'><span><b>Efectivo al recibir</b><small>Solo en Anisacate, Alta Gracia, La Quintana y Despeñaderos.</small></span></label>'+
  '</div></div></div></form>'+
  '<div style="display:grid;gap:16px;position:sticky;top:120px"><div class="panel"><h2>Tu pedido</h2>'+lineas()+'<div id="res" style="margin-top:8px">'+resumen()+'</div>'+
- '<button class="btn btn-buy w100" style="margin-top:14px" id="pay">'+(pago==='mp'?'Pagar con Mercado Pago':pago==='transferencia'?'Confirmar y ver alias':'Confirmar pedido')+'</button><p class="err" id="coerr" hidden></p>'+
+ '<button class="btn btn-buy w100" style="margin-top:14px" id="pay">'+payLbl()+'</button><p class="err" id="coerr" hidden></p>'+
  '<button class="btn btn-wa w100" style="margin-top:10px" id="wapedido">Prefiero pedir por WhatsApp</button>'+
  '<p style="font-size:12px;color:var(--piedra);margin:10px 0 0">Al confirmar descontamos el stock y te avisamos por WhatsApp cada vez que cambie el estado del pedido.</p></div></div>'+
  '</div></div>';
@@ -434,7 +531,7 @@ function confirmado(){
  const o=lastOrder;
  return '<div class="wrap"><div class="ok"><div class="check"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#FBF6EE" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>'+
  '<h1 class="h2">¡Gracias, '+o.nombre.split(' ')[0]+'! Recibimos tu pedido</h1><p>Pedido <b class="num">#'+o.n+'</b> · '+fmt(o.total)+'</p>'+
- (o.pago==='transferencia'?'<div class="panel" style="text-align:left;margin:16px 0"><b>Transferí a este alias</b><p style="font-family:var(--f-display);font-size:22px;margin:6px 0;color:var(--terracota)">[alias de El Valle]</p><p style="margin:0;font-size:14px">Después subí el comprobante desde el link que te mandamos por WhatsApp. El pedido se reserva 48 horas.</p></div>':
+ (LIVE?'<p>'+(o.pago==='mp'?'Te mandamos por WhatsApp el link de pago de Mercado Pago.':o.pago==='transferencia'?'Te mandamos por WhatsApp el alias para transferir. El pedido queda reservado 48 horas.':'Pagás en efectivo cuando te llega.')+'</p>':o.pago==='transferencia'?'<div class="panel" style="text-align:left;margin:16px 0"><b>Transferí a este alias</b><p style="font-family:var(--f-display);font-size:22px;margin:6px 0;color:var(--terracota)">[alias de El Valle]</p><p style="margin:0;font-size:14px">Después subí el comprobante desde el link que te mandamos por WhatsApp. El pedido se reserva 48 horas.</p></div>':
  o.pago==='mp'?'<p>En la tienda real acá se abre Mercado Pago y volvés a esta pantalla con el pago aprobado.</p>':'<p>Pagás en efectivo cuando te llega.</p>')+
  '<div class="panel" style="text-align:left;margin:16px 0"><b>Qué sigue</b><ol style="margin:8px 0 0;padding-left:20px;font-size:15px"><li>Te llega la confirmación por WhatsApp al '+o.tel+'.</li><li>Preparamos tu pedido y te avisamos cuando sale.</li><li>Entrega '+o.zona.dia.toLowerCase()+' en '+o.zona.n+'.</li></ol></div>'+
  '<button class="btn btn-ghost" data-go="inicio">Volver a la tienda</button></div></div>';
@@ -442,9 +539,10 @@ function confirmado(){
 
 function render(){
  const h=(location.hash||'#inicio').slice(1);
- loadP();cart=cart.filter(l=>byId(l.id));
  if(h.startsWith('admin')){document.body.classList.add('is-admin');$('#app').innerHTML='';window.EVAdmin&&window.EVAdmin.render(h);window.scrollTo(0,0);return}
  document.body.classList.remove('is-admin');$('#adm').innerHTML='';
+ if(!loaded){$('#app').innerHTML='<div class="wrap"><div class="empty"><p>Cargando productos…</p></div></div>';ensure().then(render,()=>{$('#app').innerHTML='<div class="wrap"><div class="empty"><h1 class="h2">No pudimos cargar la tienda</h1><p>Probá de nuevo en un rato o escribinos por WhatsApp.</p><button class="btn btn-buy" onclick="location.reload()">Reintentar</button></div></div>'});return}
+ loadP();cart=cart.filter(l=>byId(l.id)&&(!LIVE||byId(l.id)._vid[l.c||'']));
  const app=$('#app');let html;
  sel={};qty=1;
  if(h==='inicio'||h==='')html=home();
@@ -456,7 +554,7 @@ function render(){
  else if(h==='gracias')html=confirmado();
  else if(h==='como-comprar'){html='<div class="wrap">'+comoComprar()+'</div>'}
  else if(h==='zonas'){html='<div class="wrap">'+comoComprar()+'</div>'}
- else if(h==='buscar'){const q=norm($('#q').value);html=listado('Resultados para "'+esc($('#q').value)+'"',P.filter(p=>norm(p.n+' '+CATS[p.c].name+' '+p.d).includes(q)),'')}
+ else if(h==='buscar'){const q=norm($('#q').value);html=listado('Resultados para "'+esc($('#q').value)+'"',P.filter(p=>norm(p.n+' '+(CATS[p.c]||{name:''}).name+' '+p.d).includes(q)),'')}
  else html=home();
  app.innerHTML=html;
  chrome(h);
@@ -501,6 +599,15 @@ function checkout(){
  const z=ZONAS.find(z=>z.id===zona);const er=$('#coerr');
  const miss=[];if(!nombre)miss.push('tu nombre');if(tel.replace(/\D/g,'').length<8)miss.push('un celular válido');if(!z)miss.push('la localidad');if(!dir)miss.push('la dirección');
  if(miss.length){er.hidden=false;er.textContent='Falta completar '+miss.join(', ')+'.';return}
+ if(LIVE){
+  const b=$('#pay');b.disabled=true;b.textContent='Enviando pedido…';
+  const items=cart.map(l=>({variante:byId(l.id)._vid[l.c||''],cantidad:l.q}));
+  DB.rpc('crear_pedido',{p:{cliente:nombre,telefono:tel,mail:$('#f-mail').value.trim(),zona:z.id,direccion:dir,referencia:$('#f-ref').value.trim(),pago,items}})
+  .then(r=>{lastOrder={n:r.numero,nombre,tel,zona:z,pago,total:r.total};cart=[];save();loaded=false;go('gracias')})
+  .catch(e=>{const m=String(e.message||'');const msg=m.startsWith('SIN_STOCK')?'No queda stock suficiente de '+m.replace(/^SIN_STOCK:\s*/,'')+'. Revisá las cantidades y probá de nuevo.':'No pudimos registrar el pedido ('+m+'). Probá de nuevo o pedilo por WhatsApp.';
+   const show=()=>{const x=$('#coerr');if(x){x.hidden=false;x.textContent=msg}const bb=$('#pay');if(bb){bb.disabled=false;bb.textContent=payLbl()}};
+   reload().then(()=>{cart=cart.filter(l=>byId(l.id));save();keepForm(render);show()},show)});
+  return}
  lastOrder={n:nextN(),nombre,tel,zona:z,pago,total:total()};
  try{const items=cart.map(l=>{const p=byId(l.id);return{id:p.id,n:p.n,v:l.v,c:l.c||'',q:l.q,p:p.p}});
   cart.forEach(l=>{const p=byId(l.id);if(p.cs&&l.c&&p.cs[l.c]!=null){p.cs[l.c]=Math.max(0,p.cs[l.c]-l.q);fixCs(p)}else p.s=Math.max(0,p.s-l.q)});
@@ -513,7 +620,7 @@ function checkout(){
 }
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.value.trim())go('buscar')});
 $('#q').addEventListener('input',e=>{if(e.target.value.trim().length>=3)go('buscar')});
-window.EV={DEF,CATS,ico,fmt,ZONAS,nextN,COL,fixCs,avail};
+window.EV={DEF,CATS,ico,fmt,ZONAS,nextN,COL,fixCs,avail,foto,LIVE,DB,reload,icoFor,catKeys};
 DEF.forEach(d=>{if(d.fotos)Object.values(d.fotos).forEach(u=>{const i=new Image();i.src=u})});
 window.addEventListener('hashchange',render);
 render();
@@ -590,9 +697,9 @@ render();
 .csi{display:flex;align-items:center;gap:6px;background:var(--arena);border-radius:9px;padding:4px 4px 4px 10px;font-size:14px}
 .csi.zero span:nth-child(2){text-decoration:line-through;color:var(--piedra)}
 .csi .stk button{width:30px;height:30px}
-.colgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
-.frm label.colrow,.colrow{display:flex;align-items:center;gap:8px;background:var(--papel);border:1px solid var(--linea);border-radius:10px;padding:6px 8px;font-size:14px;font-weight:500}
-.colrow input[type=number]{width:70px;padding:6px 8px;font-size:15px;margin-left:auto}
+.colgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:8px}
+.frm label.colrow,.colrow{display:flex;align-items:center;gap:6px;min-width:0;background:var(--papel);border:1px solid var(--linea);border-radius:10px;padding:6px 8px;font-size:14px;font-weight:500}
+.colrow input[type=number]{width:58px;flex:0 0 58px;padding:6px 6px;font-size:15px;margin-left:auto}
 .colrow input[type=checkbox]{accent-color:var(--terracota)}
 .prow .ing{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--arena);border-radius:9px;padding:10px}
 .prow .ing input{width:90px;padding:7px 8px}
@@ -626,7 +733,7 @@ render();
 .tbl td{padding:9px 12px;border-bottom:1px solid var(--linea)}
 .tbl .pos-d{color:#1F7A45;font-weight:700}
 .tbl .neg-d{color:var(--terracota);font-weight:700}
-.frm{display:grid;gap:12px;max-width:760px}
+.frm{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;max-width:760px}
 .frm label{display:grid;gap:4px;font-size:14px;font-weight:500}
 .frm textarea{font:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--linea);border-radius:10px;background:var(--papel);color:var(--cacao);min-height:70px;resize:vertical}
 .frm input[type=number]{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--linea);border-radius:10px;background:var(--papel);color:var(--cacao)}
@@ -664,6 +771,34 @@ const PAGO={mp:'Mercado Pago',transferencia:'Transferencia',efectivo:'Efectivo',
 const ESTADOS=['Nuevo','Pagado','En preparación','En camino','Entregado','Cancelado'];
 const DEFICO={'bazar':'olla','ropa-blanca':'sabana','electro':'pava'};
 let PR=[],OR=[],MV=[],ticket=[],payL='efectivo',fOrd='todos',openIng='',lowOnly=false,resetArm=false;
+// ── Modo real: todo se lee y se guarda en Supabase ──
+const LIVE=E.LIVE,DB=E.DB;let liveReady=false,busy=false,pendFoto=null;
+const catN=c=>(CATS[c]||{name:''}).name;
+const EST={nuevo:'Nuevo',pagado:'Pagado',preparando:'En preparación',en_camino:'En camino',entregado:'Entregado',cancelado:'Cancelado'};
+const ESTK=Object.fromEntries(Object.entries(EST).map(([k,v])=>[v,k]));
+const MOT={venta_web:'Venta web',venta_local:'Venta en el local',ingreso:'Ingreso de mercadería',ajuste:'Ajuste manual',cancelacion:'Pedido cancelado'};
+function toOrder(o){return{id:o.id,n:o.numero,fecha:o.creado,canal:o.canal==='web'?'Web':'Local',cliente:o.cliente||'',tel:o.telefono||'',zona:o.zonas?o.zonas.nombre:'',dir:(o.direccion||'')+(o.referencia?' ('+o.referencia+')':''),mail:o.mail||'',pago:o.pago,total:o.total,estado:EST[o.estado]||o.estado,
+ items:(o.pedido_items||[]).map(i=>({id:i.variantes?i.variantes.producto_id:'',n:i.nombre,v:i.color,c:i.color,q:i.cantidad,p:i.precio}))}}
+function toMov(m){const v=m.variantes||{};return{fecha:m.creado,id:v.producto_id,n:((v.productos||{}).nombre||'')+(v.color?' · '+v.color:''),d:m.cambio,m:MOT[m.motivo]||m.motivo,ref:m.pedidos?'#'+m.pedidos.numero:(m.nota||'')}}
+async function loadLive(){
+ const [,o,m]=await Promise.all([E.reload(),
+  DB.get('pedidos?select=*,zonas(nombre),pedido_items(nombre,color,cantidad,precio,variantes(producto_id))&order=creado.desc&limit=200'),
+  DB.get('movimientos?select=creado,cambio,motivo,nota,variantes(color,producto_id,productos(nombre)),pedidos(numero)&order=creado.desc&limit=300')]);
+ OR=o.map(toOrder);MV=m.map(toMov);liveReady=true;
+}
+function errMsg(e){const m=String(e&&e.message||e||'');
+ if(e&&e.status===401||/jwt|token/i.test(m)){DB.logout();liveReady=false;setTimeout(()=>render('admin'),1500);return 'Tu sesión venció. Volvé a ingresar.'}
+ if(m.startsWith('SIN_STOCK'))return 'No alcanza el stock de '+m.replace(/^SIN_STOCK:\s*/,'')+'.';
+ if(/Sin stock suficiente/.test(m))return 'No alcanza el stock para restar eso.';
+ if(/Failed to fetch|NetworkError/i.test(m))return 'Sin conexión. Revisá internet y probá de nuevo.';
+ return 'No se pudo guardar: '+m;}
+async function act(fn,ok){
+ if(busy)return;busy=true;document.body.style.cursor='progress';
+ try{const r=await fn();await loadLive();rerender();const msg=typeof ok==='function'?ok(r):ok;if(msg)toast(msg)}
+ catch(e){toast(errMsg(e));try{await loadLive();rerender()}catch(x){}}
+ finally{busy=false;document.body.style.cursor=''}
+}
+const mover=(p,c,d,mot)=>DB.rpc('mover_stock',{p_variante:p._vid[c||''],p_cambio:d,p_motivo:mot});
 
 function seed(){
  if(ld('ev-seeded',0))return;
@@ -686,7 +821,7 @@ function seed(){
  );
  sv('ev-movs',mv);sv('ev-seeded',1);
 }
-function load(){seed();PR=ld('ev-products',JSON.parse(JSON.stringify(E.DEF))).map(x=>{const d=E.DEF.find(y=>y.id===x.id);if(d&&d.v)x.v=Object.assign({},d.v,x.v||{});return E.fixCs(x,d)});OR=ld('ev-orders',[]);MV=ld('ev-movs',[])}
+function load(){if(LIVE){PR=E.DEF;return}seed();PR=ld('ev-products',JSON.parse(JSON.stringify(E.DEF))).map(x=>{const d=E.DEF.find(y=>y.id===x.id);if(d&&d.v)x.v=Object.assign({},d.v,x.v||{});return E.fixCs(x,d)});OR=ld('ev-orders',[]);MV=ld('ev-movs',[])}
 function save(){sv('ev-products',PR);sv('ev-orders',OR);sv('ev-movs',MV)}
 const byId=id=>PR.find(p=>p.id===id);
 const isLow=p=>!p.pausado&&p.s<=(p.min==null?3:p.min);
@@ -704,7 +839,7 @@ function shell(h,body){
  const counts={'admin-pedidos':pend().length,'admin-productos':PR.filter(isLow).length};
  return '<div class="adm"><header class="a-head"><div class="wrap"><div class="a-brand"><span class="av" style="width:32px;height:32px"><svg width="20" height="16" viewBox="0 0 56 44" aria-hidden="true"><path d="M4 8 L20 38 L30 18 L36 28 L52 4" fill="none" stroke="#FBF5EC" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>el valle<small>Panel</small></div><div style="display:flex;gap:8px"><a class="a-store" href="#inicio">Ver tienda</a><button class="a-store" id="a-logout" style="background:none">Salir</button></div></div></header>'+
  '<div class="wrap a-body"><nav class="a-nav" aria-label="Panel">'+NAV.map(n=>{const short={'admin-vender':'Vender','admin-productos':'Productos','admin-movimientos':'Movim.'}[n[0]]||n[1];return '<a href="#'+n[0]+'" '+(cur===n[0]?'aria-current="page"':'')+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'+n[2]+'</svg><span class="lbl-l">'+(window.innerWidth<=860?short:n[1])+'</span>'+(counts[n[0]]?'<span class="ct num">'+counts[n[0]]+'</span>':'')+'</a>'}).join('')+'</nav>'+
- '<section style="min-width:0">'+body+'<div class="a-foot"><span>Prototipo: los cambios se guardan solo en este navegador y se ven también en la tienda.</span><button id="a-reset">'+(resetArm?'Tocá de nuevo para volver a los datos de ejemplo':'Volver a los datos de ejemplo')+'</button></div></section></div><div class="toast" id="a-toast" hidden></div></div>';
+ '<section style="min-width:0">'+body+'<div class="a-foot">'+(LIVE?'<span>Los cambios se guardan en la base de El Valle y se ven en la tienda al instante.'+(DB.user()?' Ingresaste como '+esc(DB.user())+'.':'')+'</span>':'<span>Prototipo: los cambios se guardan solo en este navegador y se ven también en la tienda.</span><button id="a-reset">'+(resetArm?'Tocá de nuevo para volver a los datos de ejemplo':'Volver a los datos de ejemplo')+'</button>')+'</div></section></div><div class="toast" id="a-toast" hidden></div></div>';
 }
 
 function vInicio(){
@@ -716,7 +851,7 @@ function vInicio(){
  '<div class="tiles"><div class="tile"><div class="k">Ventas de hoy</div><div class="v num">'+fmt(tot)+'</div><div class="s">'+w+' por la web · '+l+' en el local</div></div>'+
  '<a class="tile" href="#admin-pedidos"><div class="k">Pedidos web por preparar</div><div class="v num">'+pe.length+'</div><div class="s">'+(pe.length?'Tocá para verlos':'Todo al día')+'</div></a>'+
  '<a class="tile '+(low.length?'alert':'')+'" href="#admin-productos" data-a-low="1"><div class="k">Productos con stock bajo</div><div class="v num">'+low.length+'</div><div class="s">'+(low.length?'Conviene reponer':'Stock en orden')+'</div></a></div>'+
- '<div class="a-cols"><div class="box"><h2>Reponer pronto <a href="#admin-productos" data-a-low="1">Ver todos</a></h2>'+(low.length?low.slice(0,6).map(p=>'<div class="li"><div class="grow"><b style="font-size:14px">'+esc(p.n)+'</b><small>'+CATS[p.c].name+(p.cs?' · '+Object.keys(p.cs).map(c=>c+' '+p.cs[c]).join(', '):' · avisa con '+(p.min==null?3:p.min)+' o menos')+'</small></div><span class="pill '+(p.s<=0?'zero':'low')+' num">'+(p.s<=0?'Sin stock':'Quedan '+p.s)+'</span></div>').join(''):'<p style="margin:0;font-size:14px">No hay productos por debajo del mínimo.</p>')+'</div>'+
+ '<div class="a-cols"><div class="box"><h2>Reponer pronto <a href="#admin-productos" data-a-low="1">Ver todos</a></h2>'+(low.length?low.slice(0,6).map(p=>'<div class="li"><div class="grow"><b style="font-size:14px">'+esc(p.n)+'</b><small>'+catN(p.c)+(p.cs?' · '+Object.keys(p.cs).map(c=>c+' '+p.cs[c]).join(', '):' · avisa con '+(p.min==null?3:p.min)+' o menos')+'</small></div><span class="pill '+(p.s<=0?'zero':'low')+' num">'+(p.s<=0?'Sin stock':'Quedan '+p.s)+'</span></div>').join(''):'<p style="margin:0;font-size:14px">No hay productos por debajo del mínimo.</p>')+'</div>'+
  '<div class="box"><h2>Últimos movimientos <a href="#admin-movimientos">Ver todos</a></h2>'+MV.slice(0,6).map(m=>'<div class="li"><div class="grow"><b style="font-size:14px">'+esc(m.n)+'</b><small>'+esc(m.m)+(m.ref?' · '+esc(m.ref):'')+' · '+when(m.fecha)+'</small></div><b class="num" style="color:'+(m.d>0?'#1F7A45':'var(--terracota)')+'">'+(m.d>0?'+':'')+m.d+'</b></div>').join('')+'</div></div>';
 }
 
@@ -745,8 +880,8 @@ function prList(){
  const c=$('#pr-cat')?$('#pr-cat').value:'';
  const list=PR.filter(p=>(!q||p.n.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').includes(q))&&(!c||p.c===c)&&(!lowOnly||isLow(p)));
  if(!list.length)return '<p>No hay productos que coincidan.</p>';
- return list.map(p=>{const low=isLow(p);return '<div class="prow '+(p.pausado?'paused':'')+'"><div class="mini">'+ico(p.i||DEFICO[p.c])+'</div>'+
- '<div class="nm">'+esc(p.n)+'<small>'+CATS[p.c].name+(p.pausado?' · <span class="pill off">Pausado</span>':low?' · <span class="pill '+(p.s<=0?'zero':'low')+'">'+(p.s<=0?'Sin stock':'Stock bajo')+'</span>':'')+'</small></div>'+
+ return list.map(p=>{const low=isLow(p);const fi=E.foto(p,p.cs?Object.keys(p.cs)[0]:'');return '<div class="prow '+(p.pausado?'paused':'')+'"><div class="mini">'+(fi?'<img src="'+fi+'" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;border-radius:9px">':ico(p.i||DEFICO[p.c]))+'</div>'+
+ '<div class="nm">'+esc(p.n)+'<small>'+catN(p.c)+(p.pausado?' · <span class="pill off">Pausado</span>':low?' · <span class="pill '+(p.s<=0?'zero':'low')+'">'+(p.s<=0?'Sin stock':'Stock bajo')+'</span>':'')+'</small></div>'+
  '<div class="pr"><label class="hint" for="pz-'+p.id+'" style="font-size:12px;color:var(--piedra)">Precio</label><input type="text" inputmode="numeric" id="pz-'+p.id+'" data-a-price="'+p.id+'" value="'+p.p.toLocaleString('es-AR')+'"></div>'+
  (p.cs?'<div><div style="font-size:12px;color:var(--piedra)">Stock total</div><b class="num" style="font-size:20px;'+(low?'color:var(--terracota)':'')+'">'+p.s+'</b></div>':'<div><div style="font-size:12px;color:var(--piedra)">Stock</div><span class="stk '+(low?'low':'')+'"><button data-a-st="'+p.id+'" data-d="-1" aria-label="Restar uno">−</button><b class="num">'+p.s+'</b><button data-a-st="'+p.id+'" data-d="1" aria-label="Sumar uno">+</button></span></div>')+
  '<div class="act"><button class="sbtn dark" data-a-ing="'+p.id+'">Ingreso</button><a class="sbtn" style="text-decoration:none" href="#admin-editar-'+p.id+'">Editar</a><button class="sbtn" data-a-pause="'+p.id+'">'+(p.pausado?'Activar':'Pausar')+'</button></div>'+
@@ -762,12 +897,15 @@ function vProductos(){
 function fotosBlk(p){const cols=Object.keys(p.cs||{});return '<div class="fotos"><div class="fotos-h"><div><b>Fotos por color</b><span>Generadas a partir de tu foto de ambiente. Aprobá las que muestran bien el color real; las que no, se ven con el color liso.</span></div><button type="button" class="sbtn" id="a-regen">Generar colores nuevos</button></div>'+
  '<div class="fgrid"><figure class="fcell amb"><img src="'+p.amb+'" alt="Foto de ambiente"><figcaption><b>Foto de ambiente</b><span>La que subiste</span></figcaption></figure>'+
  cols.map(c=>{const has=p.fotos[c];const ok=!(p.apr&&p.apr[c]===false);return '<figure class="fcell">'+(has?'<img src="'+has+'" alt="Cortina en '+c+'">':'<div class="fnone">'+dotH(c,28)+'<span>Sin foto todavía</span></div>')+'<figcaption>'+dotH(c,12)+' <b>'+c+'</b>'+(has?'<button type="button" class="apr '+(ok?'on':'')+'" data-a-apr="'+c+'">'+(ok?'Aprobada':'Sin aprobar')+'</button>':'')+'</figcaption></figure>'}).join('')+'</div></div>'}
+function fotosLive(p){const cols=Object.keys(p.cs||{});if(!cols.length)return '';
+ return '<div class="fotos" id="a-fotos"><div class="fotos-h"><div><b>Fotos por color</b><span>Subí una foto de cada color; se guarda al instante. Si un color no tiene foto o la ocultás, la tienda muestra la foto principal.</span></div></div><div class="fgrid">'+
+ cols.map(c=>{const has=p.fotos&&p.fotos[c];const ok=!(p.apr&&p.apr[c]===false);return '<figure class="fcell">'+(has?'<img src="'+has+'" alt="'+esc(p.n)+' en '+esc(c)+'">':'<div class="fnone">'+dotH(c,28)+'<span>Sin foto todavía</span></div>')+'<figcaption>'+dotH(c,12)+' <b>'+esc(c)+'</b>'+(has?'<button type="button" class="apr '+(ok?'on':'')+'" data-a-apr="'+esc(c)+'">'+(ok?'Aprobada':'Sin aprobar')+'</button>':'')+'<label class="sbtn" style="cursor:pointer;width:100%;text-align:center">'+(has?'Cambiar foto':'Subir foto')+'<input type="file" accept="image/*" data-a-cfoto="'+esc(c)+'" hidden></label></figcaption></figure>'}).join('')+'</div></div>'}
 function vForm(p){
- const e=!!p;p=p||{n:'',c:'bazar',p:'',o:'',s:'',min:3,d:'',u:'',vu:'',g:''};
+ const e=!!p;p=p||{n:'',c:CATS.bazar?'bazar':Object.keys(CATS)[0],p:'',o:'',s:'',min:3,d:'',u:'',vu:'',g:''};pendFoto=null;
  return '<p style="margin:0 0 6px"><a href="#admin-productos" style="color:var(--terracota);font-size:14px">← Productos</a></p><h1 class="a-h1">'+(e?'Editar producto':'Nuevo producto')+'</h1><p class="a-sub">'+(e?'Los cambios se ven en la tienda al guardar.':'Completá lo básico; lo demás se puede sumar después.')+'</p>'+
  '<form class="frm" id="a-form" data-id="'+(e?p.id:'')+'" novalidate>'+
- '<div class="photo"><div class="pv" id="f-pv">'+ico(p.i||DEFICO[p.c])+'</div><label style="flex:1">Fotos del producto<span class="hint">Cuadradas, fondo claro y luz natural. Se recortan a 1:1 solas.</span><input type="file" id="f-foto" accept="image/*"></label></div>'+
- (p.fotos?fotosBlk(p):'')+
+ '<div class="photo"><div class="pv" id="f-pv">'+(LIVE&&p.img?'<img alt="Foto principal" src="'+p.img+'">':ico(p.i||DEFICO[p.c]))+'</div><label style="flex:1">'+(LIVE?'Foto principal':'Fotos del producto')+'<span class="hint">Cuadradas, fondo claro y luz natural.'+(LIVE?' Se sube al tocar '+(e?'Guardar cambios':'Publicar producto')+'.':' Se recortan a 1:1 solas.')+'</span><input type="file" id="f-foto" accept="image/*"></label></div>'+
+ (LIVE?(e?fotosLive(p):''):p.fotos?fotosBlk(p):'')+
  '<label>Nombre<span class="hint">Como lo buscaría alguien: "Juego de sábanas 2 plazas", no el código.</span><input type="text" id="f-n" value="'+esc(p.n)+'" required></label>'+
  '<div class="three"><label>Categoría<select id="f-c">'+Object.keys(CATS).map(k=>'<option value="'+k+'" '+(p.c===k?'selected':'')+'>'+CATS[k].name+'</option>').join('')+'</select></label>'+
  '<label>Precio<input type="number" id="f-p" min="0" value="'+esc(p.p)+'" required></label>'+
@@ -776,6 +914,7 @@ function vForm(p){
  '<label>Avisar con<span class="hint">Alerta de stock bajo</span><input type="number" id="f-min" min="0" value="'+esc(p.min==null?3:p.min)+'"></label></div>'+
  '<div><b style="font-size:14px">Colores</b><span style="display:block;font-size:12px;color:var(--piedra)">Marcá los colores que tenés y cuántos hay de cada uno. Con colores, el stock total es la suma y el campo Stock de arriba no se usa.</span><div class="colgrid" style="margin-top:8px">'+Object.keys(COL).map((c,i)=>{const has=p.cs&&p.cs[c]!=null;return '<label class="colrow"><input type="checkbox" id="fc-'+i+'" data-col="'+c+'" '+(has?'checked':'')+'>'+dotH(c,18)+' '+c+'<input type="number" min="0" id="fq-'+i+'" value="'+(has?p.cs[c]:0)+'" aria-label="Stock en '+c+'"></label>'}).join('')+'</div></div>'+
  '<label>Descripción<textarea id="f-d">'+esc(p.d)+'</textarea></label>'+
+ (LIVE?'<label class="ck" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="f-pa" '+(p.pausado?'checked':'')+'> Pausado (no se ve en la tienda)</label>':'')+
  '<p class="err" id="f-err" hidden></p>'+
  '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-buy" type="submit">'+(e?'Guardar cambios':'Publicar producto')+'</button><a class="btn btn-ghost" style="text-decoration:none" href="#admin-productos">Cancelar</a>'+(e?'<a class="btn" style="text-decoration:none;color:var(--terracota)" href="#producto-'+p.id+'">Ver en la tienda</a>':'')+'</div></form>';
 }
@@ -804,19 +943,20 @@ function vMov(){
 }
 
 let curH='admin';
-function authed(){try{return sessionStorage.getItem('ev-admin')==='1'}catch(e){return authMem}}
+function authed(){if(LIVE)return DB.hasSess();try{return sessionStorage.getItem('ev-admin')==='1'}catch(e){return authMem}}
 let authMem=false,loginErr='';
 function vLogin(){
  return '<div class="adm"><div class="wrap" style="max-width:420px;padding-block:48px"><div class="box" style="padding:24px"><div class="a-brand" style="color:var(--cacao);margin-bottom:14px"><span class="av" style="width:36px;height:36px"><svg width="22" height="18" viewBox="0 0 56 44" aria-hidden="true"><path d="M4 8 L20 38 L30 18 L36 28 L52 4" fill="none" stroke="#FBF5EC" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>el valle<small style="color:var(--piedra);border-color:var(--linea)">Panel</small></div>'+
  '<h1 class="a-h1">Ingresar</h1><p class="a-sub">Solo para los dueños. Esta dirección no aparece en la tienda.</p>'+
- '<form class="frm" id="a-login" novalidate><label>Usuario<input type="text" id="l-user" autocomplete="username"></label><label>Contraseña<input type="password" id="l-pass" autocomplete="current-password" style="width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--linea);border-radius:10px;background:var(--papel);color:var(--cacao)"></label>'+
+ '<form class="frm" id="a-login" novalidate><label>'+(LIVE?'Mail':'Usuario')+'<input type="'+(LIVE?'email':'text')+'" id="l-user" autocomplete="username"></label><label>Contraseña<input type="password" id="l-pass" autocomplete="current-password" style="width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--linea);border-radius:10px;background:var(--papel);color:var(--cacao)"></label>'+
  (loginErr?'<p class="err" style="margin:0">'+loginErr+'</p>':'')+
  '<button class="btn btn-buy w100" type="submit">Entrar al panel</button></form>'+
- '<p style="font-size:12px;color:var(--piedra);margin:14px 0 0">Prototipo: usuario <b>duenos</b>, contraseña <b>valle2026</b>. En la web real cada dueño tiene su propio usuario y contraseña.</p></div>'+
+ (LIVE?'</div>':'<p style="font-size:12px;color:var(--piedra);margin:14px 0 0">Prototipo: usuario <b>duenos</b>, contraseña <b>valle2026</b>. En la web real cada dueño tiene su propio usuario y contraseña.</p></div>')+
  '<p style="text-align:center;margin-top:14px"><a href="#inicio" style="color:var(--terracota);font-size:14px">Volver a la tienda</a></p></div></div>';
 }
 function render(h){
  if(!authed()){$('#adm').innerHTML=vLogin();const u=$('#l-user');if(u)u.focus();return}
+ if(LIVE&&!liveReady){$('#adm').innerHTML='<div class="adm"><div class="wrap" style="padding-block:48px"><p>Cargando el panel…</p></div></div>';loadLive().then(()=>render(h),e=>{const m=errMsg(e);$('#adm').innerHTML='<div class="adm"><div class="wrap" style="padding-block:48px"><p>'+esc(m)+'</p><button class="btn btn-ghost" onclick="location.reload()">Reintentar</button></div></div>'});return}
  curH=h;load();
  let body;
  if(h==='admin-vender')body=vVender();
@@ -833,15 +973,19 @@ function rerender(){const y=window.scrollY;const keep={};['pos-q','pr-q','pr-cat
 document.addEventListener('click',e=>{
  if(!e.target.closest('#adm'))return;
  const t=e.target;let b;
+ if(LIVE&&(b=t.closest('[data-a-apr]'))){const p=byId($('#a-form').dataset.id),c=b.dataset.aApr;const on=p.apr&&p.apr[c]===false;
+  DB.patch('variantes?id=eq.'+p._vid[c],{foto_aprobada:on}).then(()=>{p.apr[c]=on;b.classList.toggle('on',on);b.textContent=on?'Aprobada':'Sin aprobar';toast(on?c+': la tienda muestra esta foto.':c+': la tienda muestra la foto principal.')},e=>toast(errMsg(e)));return}
  if(b=t.closest('[data-a-apr]')){const id=$('#a-form').dataset.id,p=byId(id),c=b.dataset.aApr;p.apr=p.apr||{};p.apr[c]=p.apr[c]===false?true:false;save();const on=p.apr[c]!==false;b.classList.toggle('on',on);b.textContent=on?'Aprobada':'Sin aprobar';toast(on?c+': la tienda muestra esta foto.':c+': la tienda muestra el color liso hasta que la apruebes.');return}
  if(t.closest('#a-regen')){toast('En la web real acá la IA genera las fotos de los colores que todavía no tienen.');return}
- if(t.closest('#a-logout')){authMem=false;try{sessionStorage.removeItem('ev-admin')}catch(x){}location.hash='inicio';return}
+ if(t.closest('#a-logout')){if(LIVE){DB.logout();liveReady=false}authMem=false;try{sessionStorage.removeItem('ev-admin')}catch(x){}location.hash='inicio';return}
  if(b=t.closest('[data-a-low]')){lowOnly=true}
  if(b=t.closest('#a-reset')){if(!resetArm){resetArm=true;rerender();return}['ev-products','ev-orders','ev-movs','ev-seeded','ev-cart'].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});resetArm=false;ticket=[];rerender();toast('Volvimos a los datos de ejemplo.');return}
  if(b=t.closest('[data-a-add]')){const p=byId(b.dataset.aAdd),c=b.dataset.c||'',av=E.avail(p,c);const ex=ticket.find(x=>x.id===p.id&&x.c===c);if(ex){if(ex.q<av)ex.q++}else if(av>0)ticket.push({id:p.id,c,q:1});$('#pos-grid').innerHTML=posGrid();$('#pos-ticket').innerHTML=posTicket();return}
  if(b=t.closest('[data-a-tq]')){const x=ticket[+b.dataset.aTq];const p=byId(x.id);x.q+= +b.dataset.d;if(x.q<=0)ticket.splice(+b.dataset.aTq,1);else x.q=Math.min(x.q,E.avail(p,x.c));$('#pos-grid').innerHTML=posGrid();$('#pos-ticket').innerHTML=posTicket();return}
  if(b=t.closest('[data-a-pay]')){payL=b.dataset.aPay;$('#pos-ticket').innerHTML=posTicket();return}
  if(t.closest('#a-vaciar')){ticket=[];$('#pos-grid').innerHTML=posGrid();$('#pos-ticket').innerHTML=posTicket();return}
+ if(LIVE&&t.closest('#a-cobrar')&&ticket.length){const items=ticket.map(x=>({variante:byId(x.id)._vid[x.c||''],cantidad:x.q}));
+  act(()=>DB.rpc('venta_local',{p:{pago:payL,items}}).then(r=>{ticket=[];return r}),r=>'Venta #'+r.numero+' registrada: '+fmt(r.total)+'. Stock actualizado.');return}
  if(t.closest('#a-cobrar')&&ticket.length){
   const n=E.nextN(),now=new Date().toISOString();
   const items=ticket.map(x=>{const p=byId(x.id);return{id:p.id,n:p.n,v:x.c||'',c:x.c||'',q:x.q,p:p.p}});
@@ -849,10 +993,14 @@ document.addEventListener('click',e=>{
   items.forEach(i=>{const p=byId(i.id);addStock(p,i.c,-i.q);mov(p,-i.q,'Venta en el local','#'+n,i.c)});
   OR.unshift({n,fecha:now,canal:'Local',cliente:'Venta en el local',pago:payL,items,total,estado:'Entregado'});
   save();ticket=[];rerender();toast('Venta #'+n+' registrada: '+fmt(total)+'. Stock actualizado.');return}
+ if(LIVE&&(b=t.closest('[data-a-st]'))){const p=byId(b.dataset.aSt),d=+b.dataset.d;if(p.s+d<0)return;act(()=>mover(p,'',d,'ajuste'));return}
  if(b=t.closest('[data-a-st]')){const p=byId(b.dataset.aSt);const d=+b.dataset.d;if(p.s+d<0)return;p.s+=d;mov(p,d,'Ajuste manual','');save();rerender();return}
  if(b=t.closest('[data-a-ing]')){openIng=b.dataset.aIng;rerender();const i=$('#ing-q');if(i){i.focus();i.select()}return}
+ if(LIVE&&(b=t.closest('[data-a-ingok]'))){const p=byId(b.dataset.aIngok);const q=parseInt($('#ing-q').value,10);if(!(q>0))return;const c=$('#ing-c')?$('#ing-c').value:'';openIng='';act(()=>mover(p,c,q,'ingreso'),'Sumaste '+q+' unidades a '+p.n+(c?' ('+c+')':'')+'.');return}
  if(b=t.closest('[data-a-ingok]')){const p=byId(b.dataset.aIngok);const q=parseInt($('#ing-q').value,10);if(!(q>0))return;const c=$('#ing-c')?$('#ing-c').value:'';addStock(p,c,q);mov(p,q,'Ingreso de mercadería','',c);openIng='';save();rerender();toast('Sumaste '+q+' unidades a '+p.n+(c?' ('+c+')':'')+'.');return}
+ if(LIVE&&(b=t.closest('[data-a-cst]'))){const p=byId(b.dataset.aCst),c=b.dataset.c,d=+b.dataset.d;if(p.cs[c]+d<0)return;act(()=>mover(p,c,d,'ajuste'));return}
  if(b=t.closest('[data-a-cst]')){const p=byId(b.dataset.aCst),c=b.dataset.c,d=+b.dataset.d;if(p.cs[c]+d<0)return;addStock(p,c,d);mov(p,d,'Ajuste manual','',c);save();rerender();return}
+ if(LIVE&&(b=t.closest('[data-a-pause]'))){const p=byId(b.dataset.aPause);if(p.pausado&&!(p.p>0)){toast('Poné un precio antes de activarlo.');return}const np=!p.pausado;act(()=>DB.patch('productos?id=eq.'+encodeURIComponent(p.id),{pausado:np}),np?'Pausado: ya no se ve en la tienda.':'Activado: vuelve a verse en la tienda.');return}
  if(b=t.closest('[data-a-pause]')){const p=byId(b.dataset.aPause);p.pausado=!p.pausado;save();rerender();toast(p.pausado?'Pausado: ya no se ve en la tienda.':'Activado: vuelve a verse en la tienda.');return}
  if(b=t.closest('[data-a-fo]')){fOrd=b.dataset.aFo;rerender();return}
 });
@@ -868,13 +1016,19 @@ document.addEventListener('change',e=>{
  const t=e.target;
  if(t.id==='pr-cat')$('#pr-list').innerHTML=prList();
  if(t.id==='pr-low'){lowOnly=t.checked;$('#pr-list').innerHTML=prList()}
+ if(LIVE&&t.dataset.aPrice){const p=byId(t.dataset.aPrice);const v=parseInt(t.value.replace(/\D/g,''),10);if(!(v>0)){t.value=p.p.toLocaleString('es-AR');return}const body={precio:v};if(p.o&&p.o<=v)body.precio_antes=null;act(()=>DB.patch('productos?id=eq.'+encodeURIComponent(p.id),body),'Precio actualizado en la tienda.');return}
  if(t.dataset.aPrice){const p=byId(t.dataset.aPrice);const v=parseInt(t.value.replace(/\D/g,''),10);if(v>0){p.p=v;save();t.value=v.toLocaleString('es-AR');toast('Precio actualizado en la tienda.')}else t.value=p.p.toLocaleString('es-AR')}
+ if(LIVE&&t.dataset.aEst){const o=OR.find(x=>x.n===+t.dataset.aEst);const v=t.value;act(()=>DB.rpc('cambiar_estado',{p_pedido:o.id,p_estado:ESTK[v]}),v==='Cancelado'?'Pedido cancelado. El stock volvió.':'Pedido #'+o.n+': '+v+'.');return}
  if(t.dataset.aEst){const o=OR.find(x=>x.n===+t.dataset.aEst);const prev=o.estado;o.estado=t.value;
   if(t.value==='Cancelado'&&prev!=='Cancelado'){o.items.forEach(i=>{const p=byId(i.id);if(p){const c=i.c||(p.cs&&i.v?Object.keys(p.cs).find(k=>i.v.split(' · ').includes(k)):'');addStock(p,c,i.q);mov(p,i.q,'Pedido cancelado','#'+o.n,c)}});toast('Pedido cancelado. El stock volvió.')}else toast('Pedido #'+o.n+': '+t.value+'.');
   save();rerender()}
- if(t.id==='f-foto'&&t.files&&t.files[0]){const r=new FileReader();r.onload=()=>{$('#f-pv').innerHTML='<img alt="Vista previa" src="'+r.result+'">'};r.readAsDataURL(t.files[0])}
+ if(t.dataset.aCfoto&&t.files&&t.files[0]){const p=byId($('#a-form').dataset.id),c=t.dataset.aCfoto,f=t.files[0];const lb=t.closest('label');if(lb)lb.firstChild.textContent='Subiendo…';
+  DB.upload('productos/'+p.id,f).then(path=>DB.patch('variantes?id=eq.'+p._vid[c],{foto:path,foto_aprobada:true}).then(()=>path)).then(path=>{p.fotos=p.fotos||{};p.fotos[c]=DB.pub(path);p.apr[c]=true;$('#a-fotos').outerHTML=fotosLive(p);toast('Foto de '+c+' guardada.')},e=>{toast(errMsg(e));if(lb)lb.firstChild.textContent='Subir foto'});return}
+ if(t.id==='f-foto'&&t.files&&t.files[0]){pendFoto=t.files[0];const r=new FileReader();r.onload=()=>{$('#f-pv').innerHTML='<img alt="Vista previa" src="'+r.result+'">'};r.readAsDataURL(t.files[0])}
 });
 document.addEventListener('submit',e=>{
+ if(LIVE&&e.target.id==='a-login'){e.preventDefault();const u=$('#l-user').value.trim(),pw=$('#l-pass').value;const bt=e.target.querySelector('button[type=submit]');bt.disabled=true;bt.textContent='Entrando…';
+  DB.login(u,pw).then(()=>{loginErr='';liveReady=false;render(location.hash.slice(1)||'admin')},er=>{loginErr=er.status===400?'Mail o contraseña incorrectos.':er.status===403?er.message:/fetch/i.test(er.message)?'Sin conexión. Probá de nuevo.':er.message;render('admin');const uu=$('#l-user');if(uu)uu.value=u});return}
  if(e.target.id==='a-login'){e.preventDefault();const u=$('#l-user').value.trim().toLowerCase(),pw=$('#l-pass').value;
   if((u==='duenos'||u==='dueños')&&pw==='valle2026'){authMem=true;try{sessionStorage.setItem('ev-admin','1')}catch(x){}loginErr='';render(location.hash.slice(1)||'admin')}
   else{loginErr='Usuario o contraseña incorrectos.';render('admin')}return}
@@ -885,6 +1039,15 @@ document.addEventListener('submit',e=>{
  const id=e.target.dataset.id;let p;
  const st=Math.max(0,num('f-s')||0);
  const cs={};document.querySelectorAll('#a-form [data-col]').forEach(cb=>{if(cb.checked){cs[cb.dataset.col]=Math.max(0,parseInt($('#fq-'+cb.id.slice(3)).value,10)||0)}});const hasC=Object.keys(cs).length>0;
+ if(LIVE){if(busy)return;const o=num('f-o');
+  const body={id:id||null,nombre:n,categoria_id:g('f-c'),descripcion:g('f-d'),precio:pz,precio_antes:o>pz?o:null,stock_min:Math.max(0,num('f-min')||0),pausado:$('#f-pa').checked,
+   variantes:hasC?Object.keys(cs).map(c=>({color:c,hex:COL[c]||null,stock:cs[c]})):[{color:'',stock:st}]};
+  const sb=e.target.querySelector('button[type=submit]');sb.disabled=true;sb.textContent='Guardando…';busy=true;
+  (async()=>{if(pendFoto){body.foto_amb=await DB.upload('productos/'+(id||'nuevo'),pendFoto)}
+   const nid=await DB.rpc('guardar_producto',{p:body});pendFoto=null;await loadLive();return nid})()
+  .then(()=>{busy=false;location.hash='admin-productos';setTimeout(()=>toast(id?'Cambios guardados.':'Producto publicado en la tienda.'),50)},
+   x=>{busy=false;sb.disabled=false;sb.textContent=id?'Guardar cambios':'Publicar producto';er.hidden=false;er.textContent=errMsg(x)});
+  return}
  if(id){p=byId(id);if(hasC){Object.keys(cs).forEach(c=>{const old=p.cs&&p.cs[c]!=null?p.cs[c]:0;if(cs[c]!==old)mov(p,cs[c]-old,'Ajuste manual','Edición',c)})}else if(st!==p.s){mov(p,st-p.s,'Ajuste manual','Edición')}}
  else{let slug=n.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,50)||'producto';let s2=slug,k=2;while(byId(s2))s2=slug+'-'+k++;p={id:s2,nuevo:1,i:DEFICO[g('f-c')]};PR.unshift(p)}
  Object.assign(p,{n,c:g('f-c'),p:pz,s:st,min:Math.max(0,num('f-min')||0),d:g('f-d')});
