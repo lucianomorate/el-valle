@@ -948,7 +948,7 @@ let authMem=false,loginErr='';
 function vLogin(){
  return '<div class="adm"><div class="wrap" style="max-width:420px;padding-block:48px"><div class="box" style="padding:24px"><div class="a-brand" style="color:var(--cacao);margin-bottom:14px"><span class="av" style="width:36px;height:36px"><svg width="22" height="18" viewBox="0 0 56 44" aria-hidden="true"><path d="M4 8 L20 38 L30 18 L36 28 L52 4" fill="none" stroke="#FBF5EC" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>el valle<small style="color:var(--piedra);border-color:var(--linea)">Panel</small></div>'+
  '<h1 class="a-h1">Ingresar</h1><p class="a-sub">Solo para los dueños. Esta dirección no aparece en la tienda.</p>'+
- '<form class="frm" id="a-login" novalidate><label>'+(LIVE?'Mail':'Usuario')+'<input type="'+(LIVE?'email':'text')+'" id="l-user" autocomplete="username"></label><label>Contraseña<input type="password" id="l-pass" autocomplete="current-password" style="width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--linea);border-radius:10px;background:var(--papel);color:var(--cacao)"></label>'+
+ '<form class="frm" id="a-login" novalidate><label>'+(LIVE?'Usuario o mail':'Usuario')+'<input type="text" id="l-user" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Contraseña<input type="password" id="l-pass" autocomplete="current-password" style="width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--linea);border-radius:10px;background:var(--papel);color:var(--cacao)"></label>'+
  (loginErr?'<p class="err" style="margin:0">'+loginErr+'</p>':'')+
  '<button class="btn btn-buy w100" type="submit">Entrar al panel</button></form>'+
  (LIVE?'</div>':'<p style="font-size:12px;color:var(--piedra);margin:14px 0 0">Prototipo: usuario <b>duenos</b>, contraseña <b>valle2026</b>. En la web real cada dueño tiene su propio usuario y contraseña.</p></div>')+
@@ -1027,8 +1027,8 @@ document.addEventListener('change',e=>{
  if(t.id==='f-foto'&&t.files&&t.files[0]){pendFoto=t.files[0];const r=new FileReader();r.onload=()=>{$('#f-pv').innerHTML='<img alt="Vista previa" src="'+r.result+'">'};r.readAsDataURL(t.files[0])}
 });
 document.addEventListener('submit',e=>{
- if(LIVE&&e.target.id==='a-login'){e.preventDefault();const u=$('#l-user').value.trim(),pw=$('#l-pass').value;const bt=e.target.querySelector('button[type=submit]');bt.disabled=true;bt.textContent='Entrando…';
-  DB.login(u,pw).then(()=>{loginErr='';liveReady=false;render(location.hash.slice(1)||'admin')},er=>{loginErr=er.status===400?'Mail o contraseña incorrectos.':er.status===403?er.message:/fetch/i.test(er.message)?'Sin conexión. Probá de nuevo.':er.message;render('admin');const uu=$('#l-user');if(uu)uu.value=u});return}
+ if(LIVE&&e.target.id==='a-login'){e.preventDefault();const u=$('#l-user').value.trim(),em=u.includes('@')?u:u.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9._-]/g,'')+'@elvalle.local',pw=$('#l-pass').value;const bt=e.target.querySelector('button[type=submit]');bt.disabled=true;bt.textContent='Entrando…';
+  DB.login(em,pw).then(()=>{loginErr='';liveReady=false;render(location.hash.slice(1)||'admin')},er=>{loginErr=er.status===400?'Usuario o contraseña incorrectos.':er.status===403?er.message:/fetch/i.test(er.message)?'Sin conexión. Probá de nuevo.':er.message;render('admin');const uu=$('#l-user');if(uu)uu.value=u});return}
  if(e.target.id==='a-login'){e.preventDefault();const u=$('#l-user').value.trim().toLowerCase(),pw=$('#l-pass').value;
   if((u==='duenos'||u==='dueños')&&pw==='valle2026'){authMem=true;try{sessionStorage.setItem('ev-admin','1')}catch(x){}loginErr='';render(location.hash.slice(1)||'admin')}
   else{loginErr='Usuario o contraseña incorrectos.';render('admin')}return}

@@ -30,7 +30,7 @@ stock (uno solo para la web y el local) y pedidos.
    (solo funciona mientras no haya pedidos).
 2. **Dueños**: en *Authentication → Users* crear el usuario de cada dueño y agregarlo a la tabla
    `duenos` (`insert into duenos values ('<user id>', 'Nombre');`). Entran al panel en `/admin`
-   con ese mail y contraseña.
+   con su usuario (o mail) y contraseña. Si en Supabase el mail es `nombre@elvalle.local`, alcanza con escribir `nombre`.
 3. **Backups**: en GitHub → *Settings → Secrets and variables → Actions* crear `SUPABASE_DB_URL`
    con la cadena de conexión de Supabase. Probar con *Actions → Backup base de datos → Run workflow*.
 4. **Vercel**: importar este repo, carpeta de salida `public`. Cargar las variables de `.env.example`.
